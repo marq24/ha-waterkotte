@@ -146,8 +146,8 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
             if not res.get('value', True):
                 _LOGGER.info(f"async_setup_entry(): enable 'total OPERATING_HOURS' counters via OPERATING_HOURS_V2_SHOW_TOTALS_SWITCH_D634")
                 await coordinator.bridge.async_write_value(WKHPTag.OPERATING_HOURS_V2_SHOW_TOTALS_SWITCH_D634, True)
-    except BaseException as e:
-        _LOGGER.warning(f"async_setup_entry(): could not enable OPERATING_HOURS_V2_SHOW_TOTALS_SWITCH_D634: {(type(e).__name__)} {e}")
+    except BaseException as exc:
+        _LOGGER.warning(f"async_setup_entry(): could not enable OPERATING_HOURS_V2_SHOW_TOTALS_SWITCH_D634: {type(exc).__name__} - {exc}")
 
     # ok now init the platforms...
     hass.data[DOMAIN][config_entry.entry_id] = coordinator

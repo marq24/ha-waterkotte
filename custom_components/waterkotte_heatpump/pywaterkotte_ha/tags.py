@@ -202,7 +202,7 @@ class DataTag(NamedTuple):
             dt_val = datetime(*int_vals)
             return dt_val + timedelta(days=1) if next_day else dt_val
         except BaseException as ex:
-            _LOGGER.info(f"_decode_datetime(): values: '{str_vals}' caused {type(ex)}.__name__ {ex}")
+            _LOGGER.info(f"_decode_datetime(): values: '{str_vals}' caused {type(ex).__name__} - {ex}")
             return None
 
     def _encode_datetime(self, value, encoded_values):
@@ -397,7 +397,7 @@ class DataTag(NamedTuple):
             # str fw2 = f"{str_val1[:-4]:0>2}.{str_val1[-4:-2]}.{str_val1[-2:]}"
             return f"0{str_val1[0]}.{str_val1[1:3]}.{str_val1[3:]}-{str_val2}"
         except Exception as ex:
-            _LOGGER.warning("could not decode FW",ex)
+            _LOGGER.warning(f"could not decode FW {type(ex).__name__} - {ex}")
             return f"FW_{str_val1}-{str_val2}"
 
     def _decode_ro_sn(self, str_vals: List[str]):
@@ -413,7 +413,7 @@ class DataTag(NamedTuple):
             s2 = "0" + str(s2) if s2 < 10 else s2  # pylint: disable=invalid-name
             return str(s1) + str(s2) + str(sn2)
         except Exception as ex:
-            _LOGGER.warning("could not decode Serial",ex)
+            _LOGGER.warning(f"could not decode Serial {type(ex).__name__} - {ex}")
             return f"Serial_{sn1}-{sn2}"
 
     def _decode_float_words(self, str_vals: List[str]):
