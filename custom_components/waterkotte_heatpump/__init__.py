@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import List, Collection, Sequence, Any, Tuple
 
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_ID, CONF_HOST, CONF_USERNAME, CONF_PASSWORD
+from homeassistant.const import CONF_ID, CONF_HOST, CONF_USERNAME, CONF_PASSWORD, Platform
 from homeassistant.core import HomeAssistant, Event, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as entity_reg, device_registry as device_reg
@@ -469,7 +469,7 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
 class WKHPBaseEntity(CustomFriendlyNameEntity):
     _attr_has_entity_name = True
 
-    def __init__(self, entity_type:str, coordinator: WKHPDataUpdateCoordinator, description: EntityDescription) -> None:
+    def __init__(self, entity_type: Platform, coordinator: WKHPDataUpdateCoordinator, description: EntityDescription) -> None:
         super().__init__(coordinator)
         if description.feature is not None and FEATURE_CODE_GEN == description.feature:
             self.code_generated = True
