@@ -30,7 +30,8 @@ from .const import (
     CONF_USE_HEATING_CURVE,
     CONF_USE_VENT,
     CONF_USE_POOL,
-    CONFIG_VERSION, CONFIG_MINOR_VERSION
+    CONFIG_VERSION,
+    CONFIG_MINOR_VERSION
 )
 from .pywaterkotte_ha.error import Http404Exception
 
@@ -317,10 +318,12 @@ class WaterkotteHeatpumpFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 class WaterkotteHeatpumpOptionsFlowHandler(OptionsFlow):
     def __init__(self, config_entry):
         """Initialize HACS options flow."""
+        allowed_keys = (CONF_USERNAME, CONF_PASSWORD, CONF_POLLING_INTERVAL, CONF_TAGS_PER_REQUEST, CONF_ADD_SCHEDULE_ENTITIES)
         if len(dict(config_entry.options)) == 0:
-            self._options = dict(config_entry.data)
+            self._options = {k: v for k, v in config_entry.data.items() if k in allowed_keys}
         else:
-            self._options = dict(config_entry.options)
+            self._options = {k: v for k, v in config_entry.options.items() if k in allowed_keys}
+
 
     async def async_step_init(self, user_input=None):  # pylint: disable=unused-argument
         """Manage the options."""
@@ -330,7 +333,7 @@ class WaterkotteHeatpumpOptionsFlowHandler(OptionsFlow):
         """Handle a flow initialized by the user."""
         if user_input is not None:
             self._options.update(user_input)
-            return await self._update_options()
+            return self.async_create_entry(title=TITLE, data=self._options)
 
         _system_type = self._options.get(CONF_SYSTEMTYPE, ECOTOUCH)
         if _system_type == EASYCON:
@@ -373,6 +376,3 @@ class WaterkotteHeatpumpOptionsFlowHandler(OptionsFlow):
             ),
             description_placeholders={"repo": "https://github.com/marq24/ha-waterkotte"},
         )
-
-    async def _update_options(self):
-        return self.async_create_entry(title=TITLE, data=self._options)

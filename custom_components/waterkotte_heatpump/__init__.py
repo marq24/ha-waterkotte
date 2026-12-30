@@ -10,7 +10,9 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ID, CONF_HOST, CONF_USERNAME, CONF_PASSWORD
 from homeassistant.core import HomeAssistant, Event, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as config_val, entity_registry as entity_reg
+from homeassistant.helpers import entity_registry as entity_reg, device_registry as device_reg
+from homeassistant.helpers.device_registry import DeviceEntry, async_entries_for_config_entry
+
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.storage import STORAGE_DIR
@@ -41,6 +43,7 @@ from .const import (
     CONF_USE_DISINFECTION,
     NAME,
     DOMAIN,
+    UUID_PREFIX,
     PLATFORMS,
     STARTUP_MESSAGE,
     SERVICE_SET_HOLIDAY,
@@ -52,12 +55,12 @@ from .const import (
     FEATURE_HEATING_CURVE,
     FEATURE_DISINFECTION,
     FEATURE_CODE_GEN,
-    CONFIG_VERSION, CONFIG_MINOR_VERSION
+    CONFIG_VERSION,
+    CONFIG_MINOR_VERSION
 )
 from .entity import CustomFriendlyNameEntity
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
-SCAN_INTERVAL = timedelta(seconds=60)
 
 
 async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
@@ -69,25 +72,89 @@ async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
             # 1'st run - ensure that all 'unique_id' are lower case...
             entities = entity_reg.async_entries_for_config_entry(registry, config_entry.entry_id)
-            for entity in entities:
-                if entity.unique_id != entity.unique_id.lower():
-                    new_unique_id = entity.unique_id.lower()
-                    _LOGGER.info(f"Entity ID: {entity.entity_id}, Unique ID: {entity.unique_id} updated!")
+            for a_entity in entities:
+                if a_entity.unique_id != a_entity.unique_id.lower():
+                    new_unique_id = a_entity.unique_id.lower()
+                    _LOGGER.info(f"Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} updated!")
                     for already_existing_entity in entities:
                         if already_existing_entity.unique_id == new_unique_id:
-                            _LOGGER.info(f"Entity ID: {entity.entity_id}, Unique ID: {new_unique_id} already exists! - Will PURGE previous {already_existing_entity.entity_id}")
+                            _LOGGER.info(f"Entity ID: {a_entity.entity_id}, Unique ID: {new_unique_id} already exists! - Will PURGE previous {already_existing_entity.entity_id}")
                             registry.async_remove(already_existing_entity.entity_id)
 
-                    registry.async_update_entity(entity.entity_id, new_unique_id=new_unique_id)
+                    registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
 
             # 2'nd run - add the DOMAIN...
             entities = entity_reg.async_entries_for_config_entry(registry, config_entry.entry_id)
             prefix = f"{DOMAIN.lower()}.".lower()
-            for entity in entities:
-                if not entity.unique_id.startswith(prefix):
-                    new_unique_id = f"{DOMAIN}.{entity.unique_id}".lower()
-                    _LOGGER.debug(f"Entity ID: {entity.entity_id}, Unique ID: {entity.unique_id} will be updated!")
-                    registry.async_update_entity(entity.entity_id, new_unique_id=new_unique_id)
+            for a_entity in entities:
+                if not a_entity.unique_id.startswith(prefix):
+                    new_unique_id = f"{DOMAIN}.{a_entity.unique_id}".lower()
+                    _LOGGER.debug(f"Entity ID: {a_entity.entity_id}, Unique ID: {a_entity.unique_id} will be updated!")
+                    registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
+
+            hass.config_entries.async_update_entry(config_entry, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
+            _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
+
+        elif config_entry.minor_version < 3:
+            _LOGGER.info(f"async_migrate_entry(): Migration: from v{config_entry.version}.{config_entry.minor_version} to v{CONFIG_VERSION}.{CONFIG_MINOR_VERSION}")
+            # we need to replace all uuid'
+            registry = entity_reg.async_get(hass)
+            entities = entity_reg.async_entries_for_config_entry(registry, config_entry.entry_id)
+
+            # the old UUID's start all with the 'DOMAIN.'
+            prefix = f"{DOMAIN}.".lower()
+            prefix_len = len(prefix)
+
+            # and the old UUID's might end with the serial number (if the user has enabled
+            # the option 'CONF_ADD_SERIAL_AS_ID' in the config flow)
+            if config_entry.data.get(CONF_ADD_SERIAL_AS_ID, False):
+                optional_suffix = config_entry.data.get(CONF_SERIAL, None)
+                optional_suffix_len = 0
+                if optional_suffix is not None and len(optional_suffix) > 0:
+                    optional_suffix = f"_{optional_suffix}"
+                    optional_suffix_len = len(optional_suffix)
+            else:
+                optional_suffix = None
+                optional_suffix_len = 0
+
+
+            new_serial_addon = config_entry.data.get(CONF_SERIAL)
+            if new_serial_addon is None or len(new_serial_addon) == 0:
+                new_serial_addon = "XXXXXXXX"
+
+            # all is prepared now - so we update all entitis....
+            for a_entity in entities:
+                a_org_unique_id = a_entity.unique_id
+                a_org_entity_id = a_entity.entity_id
+                a_type = a_org_entity_id.split(".")[0]
+
+                if a_org_unique_id.startswith(prefix):
+                    a_org_unique_id = a_org_unique_id[prefix_len:]
+
+                if optional_suffix is not None and a_org_unique_id.endswith(optional_suffix):
+                    a_org_unique_id = a_org_unique_id[: -optional_suffix_len]
+
+                new_unique_id = f"{UUID_PREFIX}{a_type}.{new_serial_addon}_{a_org_unique_id}".lower()
+                _LOGGER.info(f"Entity ID: {a_entity.entity_id}, NEW Unique ID: {new_unique_id} updated!")
+                registry.async_update_entity(a_entity.entity_id, new_unique_id=new_unique_id)
+
+
+            # we need tu purge the ALL devices!
+            a_device_reg = device_reg.async_get(hass)
+            if a_device_reg is not None:
+                devices_to_delete = []
+                all_domain_devices = []
+                for a_config_entry in hass.config_entries.async_entries(DOMAIN):
+                    all_domain_devices.extend(async_entries_for_config_entry(a_device_reg, a_config_entry.entry_id))
+
+                for a_device_entry in all_domain_devices:
+                    devices_to_delete.append(a_device_entry.id)
+
+                if len(devices_to_delete) > 0:
+                    devices_to_delete = list(dict.fromkeys(devices_to_delete))
+                    _LOGGER.info(f"async_migrate_entry(): CLEAN ALL {DOMAIN} DeviceEntries: {devices_to_delete}")
+                    for a_device_entry_id in devices_to_delete:
+                        a_device_reg.async_remove_device(device_id=a_device_entry_id)
 
             hass.config_entries.async_update_entry(config_entry, version=CONFIG_VERSION, minor_version=CONFIG_MINOR_VERSION)
             _LOGGER.info(f"async_migrate_entry(): Migration to configuration version {config_entry.version}.{config_entry.minor_version} successful")
@@ -134,9 +201,6 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
     await coordinator.async_refresh()
     if not coordinator.last_update_success:
         raise ConfigEntryNotReady
-    else:
-        # here we can do some init stuff (like read all data)...
-        pass
 
     # we check if the operation hours will be returned as TOTAL's (and if this is
     # not the case, we enable it!
@@ -200,7 +264,7 @@ async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) 
 
 
 @staticmethod
-def generate_tag_list(hass: HomeAssistant, trim_unique_id:bool, config_entry_id: str) -> List[WKHPTag]:
+def generate_tag_list(hass: HomeAssistant, serial_prefix:str, config_entry_id: str) -> List[WKHPTag]:
     _LOGGER.info(f"(re)build tag list...")
     tags = []
     if hass is not None:
@@ -208,20 +272,17 @@ def generate_tag_list(hass: HomeAssistant, trim_unique_id:bool, config_entry_id:
         if a_entity_reg is not None:
             # we query from the HA entity registry all entities that are created by this
             # 'config_entry' -> we use here just default api calls [no more hacks!]
-            prefix = f"{DOMAIN.lower()}.".lower()
-            prefix_len = len(prefix)
-            for entity in entity_reg.async_entries_for_config_entry(registry=a_entity_reg, config_entry_id=config_entry_id):
-                if entity.disabled is False:
-                    a_temp_tag = (entity.unique_id)
+            for a_entity in entity_reg.async_entries_for_config_entry(registry=a_entity_reg, config_entry_id=config_entry_id):
+                if a_entity.disabled is False:
+                    a_temp_tag = (a_entity.unique_id)
+                    # we just need the last part of the unique_id (after the last dot)
+                    a_temp_tag = a_temp_tag.split(".")[1]
 
-                    # we must remove the DOMAIN prefix!!!
-                    if a_temp_tag.startswith(prefix):
-                        a_temp_tag = a_temp_tag[prefix_len:]
+                    # we must remove the serial_prefix prefix!!!
+                    if a_temp_tag.startswith(serial_prefix):
+                        a_temp_tag = a_temp_tag[len(serial_prefix):]
 
-                    if trim_unique_id:
-                        a_temp_tag = a_temp_tag[0:a_temp_tag.rfind('_')]
-
-                    #_LOGGER.debug(f"found active entity: {entity.entity_id} using Tag: {a_temp_tag.upper()}")
+                    #_LOGGER.debug(f"found active a_entity: {a_entity.entity_id} using Tag: {a_temp_tag.upper()}")
                     if a_temp_tag is not None and a_temp_tag.upper() in WKHPTag.__members__:
                         if WKHPTag[a_temp_tag.upper()]:
                             tags.append(WKHPTag[a_temp_tag.upper()])
@@ -232,19 +293,20 @@ def generate_tag_list(hass: HomeAssistant, trim_unique_id:bool, config_entry_id:
 
 class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
     def __init__(self, hass: HomeAssistant, config_entry, http_session, cookie_path:None):
+
         # we need this to be able to store our session cookie...
         # just for internal usage...
         self._http_session = http_session
         self._cookie_path_on_fs = cookie_path
+        self._config_entry = config_entry
 
         self.name = config_entry.title
-        self.is_multi_instances = config_entry.data.get(CONF_ADD_SERIAL_AS_ID, False)
-        if self.is_multi_instances:
-            self.serial_id_addon = config_entry.data.get(CONF_SERIAL, "")
+        self.device_id = config_entry.data.get(CONF_SERIAL, "XXXXXXXX")
 
-        self._config_entry = config_entry
-        self.add_schedule_entities = config_entry.options.get(CONF_ADD_SCHEDULE_ENTITIES,
-                                                              config_entry.data.get(CONF_ADD_SCHEDULE_ENTITIES, False))
+        self.serial_id_addon = None
+        if config_entry.data.get(CONF_ADD_SERIAL_AS_ID, False):
+            self.serial_id_addon = self.device_id
+
         self.available_features = []
         if CONF_USE_VENT in config_entry.data and config_entry.data[CONF_USE_VENT]:
             self.available_features.append(FEATURE_VENT)
@@ -254,12 +316,21 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
             self.available_features.append(FEATURE_DISINFECTION)
         _LOGGER.debug(f"available_features: {self.available_features}")
 
-        _system_type = config_entry.options.get(CONF_SYSTEMTYPE, config_entry.data.get(CONF_SYSTEMTYPE, ECOTOUCH))
+        # prepare the list of tags that we will query from the waterkotte backend... this is based on the entities that are enabled in HA
+        _tags = generate_tag_list(hass=hass, serial_prefix=f"{self.device_id}_", config_entry_id=config_entry.entry_id)
+
+        _system_type = config_entry.data.get(CONF_SYSTEMTYPE, ECOTOUCH)
+        # ONLY this values exist in config_entry.options !!! it's much smarter to implement RECONFIGURE!!!
+        # CONF_USERNAME
+        # CONF_PASSWORD
+        # CONF_POLLING_INTERVAL
+        # CONF_TAGS_PER_REQUEST
+        # CONF_ADD_SCHEDULE_ENTITIES
+        self.add_schedule_entities = config_entry.options.get(CONF_ADD_SCHEDULE_ENTITIES, config_entry.data.get(CONF_ADD_SCHEDULE_ENTITIES, False))
         _host = config_entry.options.get(CONF_HOST, config_entry.data.get(CONF_HOST))
         _user = config_entry.options.get(CONF_USERNAME, config_entry.data.get(CONF_USERNAME, "@@@µµµ@@@" if _system_type == EASYCON else "waterkotte"))
         _pwd = config_entry.options.get(CONF_PASSWORD, config_entry.data.get(CONF_PASSWORD, "@@@µµµ@@@" if _system_type == EASYCON else "waterkotte"))
         _tags_num = config_entry.options.get(CONF_TAGS_PER_REQUEST, config_entry.data.get(CONF_TAGS_PER_REQUEST, 10))
-        _tags = generate_tag_list(hass=hass, trim_unique_id=self.is_multi_instances, config_entry_id=config_entry.entry_id)
 
         if _system_type == EASYCON:
             # by default, EASYCON does not have a password option... BUT if the user specified login credentials,
@@ -273,26 +344,25 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
                                        tags_per_request=_tags_num, lang=hass.config.language.lower(),
                                        coordinator=self)
 
-        global SCAN_INTERVAL
-        # update_interval can be adjusted in the options (not for WebAPI)
-        SCAN_INTERVAL = timedelta(seconds=config_entry.options.get(CONF_POLLING_INTERVAL,
-                                                                   config_entry.data.get(CONF_POLLING_INTERVAL, 60)))
-
-        fw = config_entry.options.get(CONF_IP, config_entry.data.get(CONF_IP))
-        bios = config_entry.options.get(CONF_BIOS, config_entry.data.get(CONF_BIOS))
+        fw = config_entry.data.get(CONF_FW, "unknown-fw")
+        bios = config_entry.data.get(CONF_BIOS, "unknown-bios")
+        model = config_entry.data.get(CONF_SERIES, "unknown-series")
+        if model is None or len(model) == 0 or model.lower() == "none":
+            model = "Unknown Series"
+        hw_version = config_entry.data.get(CONF_ID, "unknown-hw")
+        if hw_version is None or len(hw_version) == 0 or hw_version.lower() == "none":
+            hw_version = "Unknown Version"
         self._device_info_dict = {
-            "identifiers": {
-                ("DOMAIN", DOMAIN),
-                ("IP", config_entry.options.get(CONF_IP, config_entry.data.get(CONF_IP))),
-            },
+            "identifiers": {(DOMAIN, self.device_id)},
             "manufacturer": NAME,
             "name": NAME,
-            "model": f"{config_entry.options.get(CONF_SERIES, config_entry.data.get(CONF_SERIES))}",
+            "model": model,
             "sw_version": f"{fw} BIOS: {bios}",
-            "hw_version": f"{config_entry.options.get(CONF_ID, config_entry.data.get(CONF_ID))}"
+            "hw_version": hw_version
         }
 
-        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=SCAN_INTERVAL)
+        scan_interval = timedelta(seconds=config_entry.options.get(CONF_POLLING_INTERVAL, config_entry.data.get(CONF_POLLING_INTERVAL, 60)))
+        super().__init__(hass, _LOGGER, name=DOMAIN, update_interval=scan_interval)
 
     async def save_cookies(self):
         """Save cookies to file."""
@@ -305,12 +375,12 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
         except Exception as err:
             _LOGGER.info(f"save_cookies(): Failed to save cookies to {self.cookie_path}: {type(err).__name__} - {err}")
 
-    async def update_client_tag_list(self, hass: HomeAssistant, trim_unique_id: bool, entry_id: str):
+    async def update_client_tag_list(self, hass: HomeAssistant, trim_unique_id: bool, a_config_entry_id: str):
         _LOGGER.debug(f"update_client_tag_list(): rechecking active tags... in 15sec")
         await asyncio.sleep(15)
 
         _LOGGER.debug(f"update_client_tag_list(): rechecking active tags NOW!")
-        self.bridge.tags = generate_tag_list(hass, trim_unique_id, entry_id)
+        self.bridge.tags = generate_tag_list(hass, serial_prefix=f"{self.device_id}_", config_entry_id=a_config_entry_id)
 
         _LOGGER.debug(f"update_client_tag_list(): active tags checked... now refresh sensor data")
         await self.async_refresh()
@@ -393,10 +463,18 @@ class WKHPBaseEntity(CustomFriendlyNameEntity):
             if description.feature in self.coordinator.available_features:
                 self._attr_entity_registry_enabled_default = True
 
-        if self.coordinator.is_multi_instances:
-            self.entity_id = f"{entity_type}.wkh_{self.coordinator.serial_id_addon}_{self._attr_translation_key}".lower()
+        if self.coordinator.serial_id_addon is None:
+            self.entity_id = f"{entity_type.value}.wkh_{self._attr_translation_key}".lower()
         else:
-            self.entity_id = f"{entity_type}.wkh_{self._attr_translation_key}".lower()
+            self.entity_id = f"{entity_type.value}.wkh_{self.coordinator.serial_id_addon}_{self._attr_translation_key}".lower()
+
+        # our new UUID prefix is now: "wakohepu_uid_{entity_type}.{serial}_{tag}".lower()
+        self._uuid_prefix = f"{UUID_PREFIX}{entity_type.value}.{self.coordinator.device_id}_".lower()
+
+    @property
+    def unique_id(self):
+        """Return a unique ID to use for this entity."""
+        return f"{self._uuid_prefix}{self._attr_translation_key}"
 
     def _name_internal(self, device_class_name: str | None, platform_translations: dict[str, Any], ) -> str | None:
         if self.code_generated and self._attr_translation_key:
@@ -434,17 +512,6 @@ class WKHPBaseEntity(CustomFriendlyNameEntity):
     def available(self):
         """Return True if entity is available."""
         return self.coordinator.last_update_success
-
-    @property
-    def unique_id(self):
-        """Return a unique ID to use for this entity."""
-        # sensor_key = self.entity_description.key
-        # device_key = self.coordinator.config_entry.data[CONF_SERIAL]
-        # return f"{device_key}_{sensor}"
-        if self.coordinator.is_multi_instances:
-            return f"{DOMAIN}.{self.entity_description.key}_{self.coordinator.serial_id_addon}".lower()
-        else:
-            return f"{DOMAIN}.{self.entity_description.key}".lower()
 
     def _friendly_name_internal(self) -> str | None:
         """Return the friendly name.
