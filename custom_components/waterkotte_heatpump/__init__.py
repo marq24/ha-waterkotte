@@ -352,6 +352,27 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
         hw_version = config_entry.data.get(CONF_ID, "unknown-hw")
         if hw_version is None or len(hw_version) == 0 or hw_version.lower() == "none":
             hw_version = "Unknown Version"
+        # if somebody has a config_entry where the reading of the model or hw_version failed (cause AI and I are stupid!)
+        if model == "Unknown Series" or hw_version == "Unknown Version":
+            _LOGGER.info(f"async_setup_entry(): Model or HW version is unknown! Model: {model}, HW Version: {hw_version}")
+            async def refresh_series_or_hw_version():
+                try:
+                    await asyncio.sleep(20)  # wait a bit to ensure that the waterkotte backend is ready for us...
+                    init_tags = [WKHPTag.INFO_ID, WKHPTag.INFO_SERIES]
+                    ret = await self.bridge.async_read_values(init_tags)
+                    if ret is not None and len(ret) > 0:
+                        a_id = str(ret[WKHPTag.INFO_ID]["value"]).strip()
+                        a_series = str(ret[WKHPTag.INFO_SERIES]["value"]).strip()
+                        _LOGGER.info(f"refresh_series_or_hw_version(): read {a_id} - {a_series}")
+                        new_data = {**self._config_entry.data, CONF_ID: a_id, CONF_SERIES: a_series}
+                        self.hass.config_entries.async_update_entry(self._config_entry, data=new_data)
+
+                except Exception as err:
+                    _LOGGER.error(f"refresh_series_or_hw_version(): Failed to refresh Model or HW version: {type(err).__name__} - {err}", stack_info=True)
+                except asyncio.CancelledError:
+                    _LOGGER.debug(f"refresh_series_or_hw_version() cancelled")
+            config_entry.async_create_background_task(hass, refresh_series_or_hw_version(), "UpdateConfigEntryCauseOfMissingModelOrHWVersion")
+
         self._device_info_dict = {
             "identifiers": {(DOMAIN, self.device_id)},
             "manufacturer": NAME,

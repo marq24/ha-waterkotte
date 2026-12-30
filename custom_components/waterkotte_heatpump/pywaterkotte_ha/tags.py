@@ -247,7 +247,7 @@ class DataTag(NamedTuple):
             encoded_values[tags] = vals[i]
 
     def _decode_state(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
@@ -272,7 +272,7 @@ class DataTag(NamedTuple):
             encoded_values[ecotouch_tag] = "2"
 
     def _decode_four_steps_mode(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
@@ -293,7 +293,7 @@ class DataTag(NamedTuple):
             encoded_values[ecotouch_tag] = str(index)
 
     def _decode_six_steps_mode(self, str_vals: List[str]):
-        if str_vals is None is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
@@ -322,7 +322,7 @@ class DataTag(NamedTuple):
         return None
 
     def _decode_status(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
@@ -347,36 +347,40 @@ class DataTag(NamedTuple):
             encoded_values[ecotouch_tag] = "2"
 
     def _decode_ro_series(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
-
         if str_vals[0]:
-            if isinstance(str_vals[0], int):
+            try:
                 idx = int(str_vals[0])
-                if len(SERIES) > idx:
-                    return SERIES[idx]
-                else:
-                    return f"UNKNOWN_SERIES_{idx}"
+            except ValueError:
+                return f"UNKNOWN_SERIES_{str_vals[0]}"
+            if len(SERIES) > idx:
+                return SERIES[idx]
+            else:
+                return f"UNKNOWN_SERIES_{idx}"
         else:
             return "UNKNOWN_SERIES"
 
     def _decode_ro_id(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
         if str_vals[0]:
-            if isinstance(str_vals[0], int):
+            try:
                 idx = int(str_vals[0])
-                if len(SYSTEM_IDS) > idx:
-                    return SYSTEM_IDS[idx]
-                else:
-                    return f"UNKNOWN_SYSTEM_{idx}"
+            except ValueError:
+                return f"UNKNOWN_SYSTEM_{str_vals[0]}"
+            idx = int(str_vals[0])
+            if len(SYSTEM_IDS) > idx:
+                return SYSTEM_IDS[idx]
+            else:
+                return f"UNKNOWN_SYSTEM_{idx}"
         else:
             return "UNKNOWN_SYSTEM"
 
     def _decode_ro_bios(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1
@@ -428,7 +432,7 @@ class DataTag(NamedTuple):
         return round(float(struct.unpack("!f", bytes.fromhex(f"{high:04x}{low:04x}"))[0]), 1)
 
     def _decode_year(self, str_vals: List[str]):
-        if str_vals is None and str_vals[0] is not None:
+        if str_vals is None or str_vals[0] is None:
             return None
 
         assert len(self.tags) == 1

@@ -296,7 +296,7 @@ class WaterkotteHeatpumpFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             self._id = str(ret[WKHPTag.INFO_ID]["value"])
             self._series = str(ret[WKHPTag.INFO_SERIES]["value"])
             self._serial = str(ret[WKHPTag.INFO_SERIAL]["value"])
-            if self._serial is None or self._serial == "None":
+            if self._serial is None or len(self._serial) == 0 or self._serial.lower() == "none":
                 self._serial = uuid_util.random_uuid_hex()
 
             _LOGGER.info(f"successfully validated login -> result: {ret}")
