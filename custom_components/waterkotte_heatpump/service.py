@@ -111,13 +111,13 @@ class WaterkotteHeatpumpService():
                             kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST1_END_TIME"], adj1_end_time))
 
                         if adj2_enable is not None:
-                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST1_ENABLE"], adj2_enable))
+                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_ENABLE"], adj2_enable))
                         if adj2_value is not None:
                             kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_VALUE"], float(adj2_value)))
                         if adj2_start_time is not None:
-                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_START_TIME"], adj1_start_time))
+                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_START_TIME"], adj2_start_time))
                         if adj2_end_time is not None:
-                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_END_TIME"], adj1_end_time))
+                            kv_pairs.append((WKHPTag[f"{final_type}_{a_day.upper()}_ADJUST2_END_TIME"], adj2_end_time))
 
                 _LOGGER.debug(f"set_schedule_data for: '{type}' @{days} -> {kv_pairs}")
                 await self._coordinator.async_write_tags(kv_pairs)

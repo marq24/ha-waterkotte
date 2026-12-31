@@ -183,7 +183,7 @@ async def async_setup_entry(hass: HomeAssistant, config_entry: ConfigEntry):
 
     the_persistent_cookie_jar = aiohttp.CookieJar(unsafe=True)
     if os.path.exists(cookie_path):
-        if config_entry.data.get(CONF_PASSWORD) or config_entry.optons.get(CONF_PASSWORD):
+        if config_entry.data.get(CONF_PASSWORD) or config_entry.options.get(CONF_PASSWORD):
             try:
                 await hass.async_add_executor_job(the_persistent_cookie_jar.load, cookie_path)
                 _LOGGER.debug(f"async_setup_entry(): Loaded cookies from file: '{cookie_path}'")

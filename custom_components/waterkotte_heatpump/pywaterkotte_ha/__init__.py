@@ -16,6 +16,8 @@ from typing import (
 )
 
 from custom_components.waterkotte_heatpump.pywaterkotte_ha.const import (
+    LOGIN_MAX_RETRIES,
+    LOGIN_RETRY_DELAY_SECONDS,
     ECOTOUCH,
     EASYCON,
     SERIES,
@@ -33,7 +35,6 @@ from custom_components.waterkotte_heatpump.pywaterkotte_ha.error import (
 from custom_components.waterkotte_heatpump.pywaterkotte_ha.tags import WKHPTag
 
 _LOGGER: logging.Logger = logging.getLogger(__package__)
-
 
 class WaterkotteClient:
     def __init__(self, host: str, username: str, pwd: str, system_type: str, web_session,
@@ -117,6 +118,7 @@ class EcotouchBridge:
         self.pwd = pwd
         self.web_session = web_session
         self.coordinator = coordinator
+        self.auth_cookies = None
 
         # we must ensure that the tags_per_request is a valid number and at least 1, otherwise
         # we will get an error from the waterkotte ecotouch
@@ -304,7 +306,7 @@ class EcotouchBridge:
 
         return result
 
-    async def _read_tags(self, tags: Sequence[WKHPTag], results=None, results_status=None):
+    async def _read_tags(self, tags: Sequence[WKHPTag], results=None, results_status=None, login_retry_count: int = 0):
         if results is None:
             results = {}
         if results_status is None:
@@ -334,15 +336,21 @@ class EcotouchBridge:
                     # content = content.replace('\n4\t', '\n192\t52')
 
                     if content.startswith("#E_NEED_LOGIN"):
+                        if login_retry_count >= LOGIN_MAX_RETRIES:
+                            raise StatusException("still E_NEED_LOGIN after re-login")
+
                         try:
                             await self.login()
-                            return await self._read_tags(tags=tags, results=results, results_status=results_status)
+                            return await self._read_tags(tags=tags, results=results, results_status=results_status, login_retry_count=login_retry_count + 1)
+                        except TooManyUsersException:
+                            raise
                         except StatusException as status_exec:
                             _LOGGER.warning(f"_read_tags(): StatusException (_read_tags) while trying to login: {status_exec}")
                             return None, None
 
                     if content.startswith("#E_TOO_MANY_USERS"):
-                        return None
+                        # the DataUpdateCoordinator will handle this (wait 30sec)
+                        raise TooManyUsersException("TOO_MANY_USERS")
 
                     for tag in tags:
                         match = re.search(
@@ -386,11 +394,20 @@ class EcotouchBridge:
 
                 else:
                     _LOGGER.warning(f"_read_tags(): {response}")
+            except (TooManyUsersException, StatusException) as exc_int:
+                _LOGGER.info(f"_read_tags(): caused internal: {type(exc_int).__name__} - {exc_int}")
+                raise
             except Exception as exc:
                 if response is not None and response.status == 500:
+                    if login_retry_count >= LOGIN_MAX_RETRIES:
+                        _LOGGER.warning(f"_read_tags(): still HTTP 500 after {login_retry_count} retries - giving up")
+                        raise
+
+                    # don't flood the webserver of the heat pump with requests...
+                    await asyncio.sleep(LOGIN_RETRY_DELAY_SECONDS)
                     self.auth_cookies = None
                     await self.login()
-                    return await self._read_tags(tags)
+                    return await self._read_tags(tags=tags, results=results, results_status=results_status, login_retry_count=login_retry_count + 1)
                 else:
                     _LOGGER.warning(f"_read_tags(): {type(exc).__name__} - {exc}")
 
@@ -446,7 +463,7 @@ class EcotouchBridge:
                     }
         return result
 
-    async def _write_tags(self, tags: list[str], values: list[Any], results=None, results_status=None):
+    async def _write_tags(self, tags: list[str], values: list[Any], results=None, results_status=None, login_retry_count: int = 0):
         if results is None:
             results = {}
         if results_status is None:
@@ -477,14 +494,19 @@ class EcotouchBridge:
                     _LOGGER.debug(f"_write_tags(): requested: {response.url}")
                     content = await response.text()  # pylint: disable=invalid-name
                     if content.startswith("#E_NEED_LOGIN"):
+                        if login_retry_count >= LOGIN_MAX_RETRIES:
+                            raise StatusException("still E_NEED_LOGIN after re-login")
+
                         try:
                             await self.login()
-                            return await self._write_tags(tags=tags, values=values)
+                            return await self._write_tags(tags=tags, values=values, results=results, results_status=results_status, login_retry_count=login_retry_count + 1)
+                        except TooManyUsersException:
+                            raise
                         except StatusException as status_exec:
                             _LOGGER.warning(f"_write_tags(): StatusException (_write_tags) while trying to login: {status_exec}")
-                            return None
+                            return None, None
                     if content.startswith("#E_TOO_MANY_USERS"):
-                        return None
+                        raise TooManyUsersException("TOO_MANY_USERS")
 
                     ###
                     for tag in tags:
@@ -523,6 +545,9 @@ class EcotouchBridge:
 
                 else:
                     _LOGGER.warning(f"_write_tags(): {response}")
+            except (TooManyUsersException, StatusException) as exc_int:
+                _LOGGER.info(f"_write_tags(): caused internal {type(exc_int).__name__} - {exc_int}")
+                raise
             except Exception as exc:
                 _LOGGER.warning(f"_write_tags(): {type(exc).__name__} - {exc}")
 

@@ -1,5 +1,10 @@
 from typing import Final
 
+# max number of retries if the heat pump replies with HTTP 500 or E_NEED_LOGIN
+LOGIN_MAX_RETRIES: Final= 3
+# pause before each retry after aHTTP 500
+LOGIN_RETRY_DELAY_SECONDS: Final= 10
+
 ECOTOUCH: Final = "ECOTOUCH"
 EASYCON: Final = "EASYCON"
 FOUR_STEPS_MODES: Final = {
