@@ -264,7 +264,7 @@ async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) 
 
 
 @staticmethod
-def generate_tag_list(hass: HomeAssistant, serial_prefix:str, config_entry_id: str) -> List[WKHPTag]:
+def generate_tag_list(hass: HomeAssistant, serial_prefix_lc:str, config_entry_id: str) -> List[WKHPTag]:
     _LOGGER.info(f"(re)build tag list...")
     tags = []
     if hass is not None:
@@ -274,13 +274,14 @@ def generate_tag_list(hass: HomeAssistant, serial_prefix:str, config_entry_id: s
             # 'config_entry' -> we use here just default api calls [no more hacks!]
             for a_entity in entity_reg.async_entries_for_config_entry(registry=a_entity_reg, config_entry_id=config_entry_id):
                 if a_entity.disabled is False:
+                    # a_entity.unique_id is for sure lower case...
                     a_temp_tag = (a_entity.unique_id)
                     # we just need the last part of the unique_id (after the last dot)
                     a_temp_tag = a_temp_tag.split(".")[1]
 
                     # we must remove the serial_prefix prefix!!!
-                    if a_temp_tag.startswith(serial_prefix):
-                        a_temp_tag = a_temp_tag[len(serial_prefix):]
+                    if a_temp_tag.startswith(serial_prefix_lc):
+                        a_temp_tag = a_temp_tag[len(serial_prefix_lc):]
 
                     #_LOGGER.debug(f"found active a_entity: {a_entity.entity_id} using Tag: {a_temp_tag.upper()}")
                     if a_temp_tag is not None and a_temp_tag.upper() in WKHPTag.__members__:
@@ -317,7 +318,7 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
         _LOGGER.debug(f"available_features: {self.available_features}")
 
         # prepare the list of tags that we will query from the waterkotte backend... this is based on the entities that are enabled in HA
-        _tags = generate_tag_list(hass=hass, serial_prefix=f"{self.device_id}_", config_entry_id=config_entry.entry_id)
+        _tags = generate_tag_list(hass=hass, serial_prefix_lc=f"{self.device_id}_".lower(), config_entry_id=config_entry.entry_id)
 
         _system_type = config_entry.data.get(CONF_SYSTEMTYPE, ECOTOUCH)
         # ONLY this values exist in config_entry.options !!! it's much smarter to implement RECONFIGURE!!!
@@ -401,7 +402,7 @@ class WKHPDataUpdateCoordinator(DataUpdateCoordinator):
         await asyncio.sleep(15)
 
         _LOGGER.debug(f"update_client_tag_list(): rechecking active tags NOW!")
-        self.bridge.tags = generate_tag_list(hass, serial_prefix=f"{self.device_id}_", config_entry_id=a_config_entry_id)
+        self.bridge.tags = generate_tag_list(hass, serial_prefix_lc=f"{self.device_id}_".lower(), config_entry_id=a_config_entry_id)
 
         _LOGGER.debug(f"update_client_tag_list(): active tags checked... now refresh sensor data")
         await self.async_refresh()
