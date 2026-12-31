@@ -12,7 +12,6 @@ from homeassistant.core import HomeAssistant, Event, SupportsResponse
 from homeassistant.exceptions import ConfigEntryNotReady
 from homeassistant.helpers import entity_registry as entity_reg, device_registry as device_reg
 from homeassistant.helpers.device_registry import DeviceEntry, async_entries_for_config_entry
-
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.entity import Entity, EntityDescription
 from homeassistant.helpers.storage import STORAGE_DIR
@@ -256,6 +255,19 @@ async def async_unload_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> 
         hass.services.async_remove(DOMAIN, SERVICE_GET_ENERGY_BALANCE_MONTHLY)
 
     return unload_ok
+
+
+async def async_remove_config_entry_device(hass: HomeAssistant, config_entry: ConfigEntry, device_entry: DeviceEntry) -> bool:
+    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    # Only handle devices belonging to this integration/config entry
+    if hasattr(device_entry, "config_entry_id") and config_entry.entry_id != device_entry.config_entry_id:
+        return False
+
+    if not any(identifier[0] == DOMAIN for identifier in device_entry.identifiers):
+        return False
+
+    # Allow removing dynamic child devices like vehicles/loadpoints.
+    return coordinator is not None
 
 
 async def entry_update_listener(hass: HomeAssistant, config_entry: ConfigEntry) -> None:
